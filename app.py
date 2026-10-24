@@ -1,4 +1,6 @@
 import os
+import json
+import asyncio
 from datetime import datetime
 
 from quart import (
@@ -13,7 +15,6 @@ from quart import (
 )
 from werkzeug.utils import secure_filename
 from dotenv import load_dotenv
-from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 import async_conn
@@ -29,6 +30,7 @@ auto_relay_on = True
 relay_on = False
 controller = async_conn.AsyncDeviceController()
 scheduler = AsyncIOScheduler()
+ws_clients = set()   # connected WebSocket clients
 
 app = Quart(__name__, template_folder="html")
 app.config["SECRET_KEY"] = os.getenv("SECRET_KEY")
@@ -49,9 +51,6 @@ async def switch_off():
 
 
 async def daily_sun_job():
-    if controller is None:
-        return
-
     sunrise_t, sunset_t = get_sun_times()
     now = datetime.now(sunrise_t.tzinfo)
 
@@ -72,9 +71,16 @@ async def daily_sun_job():
             replace_existing=True
         )
 
-    print(f"today: {now.strftime('%Y-%m-%d %H:%M:%S')}\n" \
+    print(f"  today: {now.strftime('%Y-%m-%d %H:%M:%S')}\n" \
           f"Sunrise: {sunrise_t.strftime('%Y-%m-%d %H:%M:%S')}\n" \
           f" Sunset: {sunset_t.strftime('%Y-%m-%d %H:%M:%S')}")
+
+
+async def broadcast_state(data: dict):
+    """Broadcast the `data` to all connected WebSocket clients."""
+    if ws_clients:
+        message = json.dumps(data)
+        await asyncio.gather(*(client.send(message) for client in ws_clients))
 
 
 @app.before_serving
@@ -96,7 +102,16 @@ async def shutdown_scheduler():
 
 @app.websocket("/ws")
 async def ws():
-    return
+    ws_clients.add(websocket._get_current_object())
+    try:
+        while True:
+            await websocket.receive()
+
+    except asyncio.CancelledError:
+        pass
+
+    finally:
+        ws_clients.remove(websocket._get_current_object())
 
 
 @app.route("/")
@@ -121,11 +136,10 @@ async def control():
         esp32_connected = not esp32_connected
 
         if esp32_connected:
-            esp32_connected = await controller.start_conn(10)
-
+            esp32_connected = await controller.start_conn(timeout=10)
         else:
             await controller.stop_server()
-    
+
     elif form.get("auto_sw"):
         auto_relay_on = not auto_relay_on
 
@@ -137,12 +151,13 @@ async def control():
     elif form.get("light"):
         relay_on = not relay_on
 
-        print(controller.connected)
         if controller.connected:
             if relay_on:
                 await switch_on()
             else:
                 await switch_off()
+
+            await broadcast_state({"relay_on": relay_on})
         else:
             return jsonify({
                 "status": "error", 
