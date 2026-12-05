@@ -26,11 +26,9 @@
                 <p id="error-msg"></p>
             </div>
 
-            {% if client_addr %}
-                <p class="text-sm text-slate-600 mb-6">IP: {{ client_addr }}</p>
-            {% else %}
-                <p class="text-sm text-slate-600 mb-6">IP: </p>
-            {% endif %}
+            <p class="text-sm text-slate-600 mb-6">
+                IP: {% if client_addr %}{{ client_addr }}{% endif %}
+            </p>
 
             <form action="/control" method="POST" id="controlForm" class="flex flex-col gap-4">
                 <button type="submit" id="conn_op" name="conn_op" value="connect" class="w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl transition duration-200 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">
@@ -73,74 +71,6 @@
 
         </div>
 
-        <script>
-            const controlForm = document.getElementById('controlForm');
-            const lightToggle = document.getElementById('lightToggle');
-            const lightText = document.getElementById('lightText');
-            const errorBox = document.getElementById('error-box');
-            const errMsgText = document.getElementById('error-msg');
-            const uploadText = document.getElementById('uploadText');
-            const imageInput = document.getElementById('imageInput');
-            const proto = location.protocol === "https:" ? "wss:" : "ws:";
-            let ws = new WebSocket(`${proto}//${location.host}/ws`);
-
-            function renderLightToggle(newState) {
-                lightToggle.checked = newState;
-
-                if (newState) {
-                    lightText.textContent = 'ON';
-                    lightText.className = 'ml-3 text-sm font-semibold text-amber-600';
-                } else {
-                    lightText.textContent = 'OFF';
-                    lightText.className = 'ml-3 text-sm font-semibold text-slate-500';
-                }
-            }
-
-            ws.onmessage = function(event) {
-                const data = JSON.parse(event.data);
-
-                if ('relay_on' in data) {
-                    const newState = data.relay_on;
-                    renderLightToggle(newState);
-                }
-            };
-
-            lightToggle.addEventListener('change', async function() {
-                try {
-                    const response = await fetch('/control', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/x-www-form-urlencoded',
-                        },
-                        body: 'light=1'
-                    });
-
-                    const result = await response.json();
-
-                    if (result.status === "error") {
-                        errMsgText.textContent = result.message;
-                        errorBox.classList.remove('hidden');
-                    } else {
-                        errorBox.classList.add('hidden');
-                        errorMsg.textContent = '';
-                    }
-
-                    if (!response.ok) {
-                        console.error('Control command transmission failed');
-                    }
-                } catch (error) {
-                    console.error('Network connection error:', error);
-                }
-            });
-
-            imageInput.addEventListener('change', function(event) {
-                const file = event.target.files[0];
-                if (file) {
-                    uploadText.textContent = `Uploading: ${file.name}...`;
-                    imageInput.form.submit();
-                }
-            });
-        </script>
-
+        <script src="../static/index.js"></script>
     </body>
 </html>
